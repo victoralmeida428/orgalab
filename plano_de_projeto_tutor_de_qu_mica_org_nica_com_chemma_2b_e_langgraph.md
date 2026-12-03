@@ -211,25 +211,85 @@ orgalab/
 
 * [ ] Instalar o modelo orquestrador (`ollama pull llama3.2:3b`).
 
-### Fase 2: Construção do Grafo no LangGraph
+### Fase 2: Construção do Grafo no LangGraph — ✅ concluída
 
-* [ ] Definir o `AgentState` e o schema Pydantic para extração de intenção.
+* [x] Definir o `AgentState` e o schema Pydantic para extração de intenção.
 
-* [ ] Implementar os nós em `nodes.py` e conectar o `StateGraph` em `workflow.py`.
+* [x] Implementar os nós em `nodes.py` e conectar o `StateGraph` em `workflow.py`.
 
-* [ ] Implementar a geração em lote + filtragem e a aresta condicional de retry.
+* [x] Implementar a geração em lote + filtragem e a aresta condicional de retry.
 
-* [ ] Testar o fluxo via linha de comando com 5 casos clássicos (ibuprofeno, aspirina, paracetamol, cafeína, dipirona).
+* [x] Suíte de testes sem dependência de Ollama nem de rede (clientes injetáveis).
+
+* [ ] Testar o fluxo com os 5 casos clássicos (até aqui só o ibuprofeno foi validado ponta a ponta: Tanimoto 0,733, cLogP 3,07 → 1,76, em 72 s com orquestrador DeepSeek).
 
 ### Fase 3: Camada Pedagógica e Interface
 
-* [ ] Implementar o diff estrutural determinístico (MCS + grupos funcionais) que alimenta o nó de explicação.
+**Já concluído:** diff estrutural determinístico (MCS + grupos funcionais), interface Streamlit funcional (comparação lado a lado, tabela antes/depois, indicador de tentativas) e prompt de explicação com guarda anti-alucinação.
 
-* [ ] Refinar o prompt do nó `explicar_resultado` para o nível da turma.
+O que falta está organizado em seis blocos, em ordem de execução. Cada bloco tem um **portão verificável** — sem ele, não dá para saber se a camada pedagógica funciona, porque "a explicação ficou boa" não é um critério que o código consiga medir sozinho.
 
-* [ ] Criar a interface em **Streamlit** exibindo: campo de texto, comparação lado a lado das estruturas 2D, tabela de propriedades (antes vs. depois) e indicador de tentativas.
+#### 3.1 Ampliar o vocabulário de pedidos
 
-* [ ] **Cache dos casos de aula**, para que a demonstração não dependa de geração ao vivo.
+O Chemma aceita `[SAS]`, `[QED]` e `[TPSA]`, e `tools/chemma.py` já sabe enviá-las — mas `IntencaoPedido` só extrai `clogp_alvo`. Na prática, metade do vocabulário químico do modelo está inacessível ao aluno: *"mais fácil de sintetizar"* hoje cai no fallback. É a mudança de maior retorno por linha do projeto.
+
+* [ ] Acrescentar `sas_alvo`, `qed_alvo` e `tpsa_alvo` ao schema de extração.
+* [ ] Propagar os novos alvos em `gerar_chemma` e na função de custo de `escolher_melhor`.
+* [ ] Estender o dicionário pt→en com as moléculas do currículo (hoje são 20).
+
+**Portão:** *"crie um derivado do ibuprofeno mais fácil de sintetizar"* roda ponta a ponta e o SAS da molécula gerada é menor que o da base.
+
+**Risco:** cada campo novo aumenta a chance de falha na extração estruturada. Medir a taxa de fallback antes e depois — se subir, dividir em duas chamadas em vez de inchar um schema só.
+
+#### 3.2 Tornar a diferença visível
+
+Hoje o aluno vê duas estruturas lado a lado e precisa achar a diferença sozinho. Esse é o maior salto pedagógico disponível, e o diff já está calculado — falta só desenhá-lo.
+
+* [ ] Destacar no desenho os átomos fora do núcleo comum (`highlightAtoms` do `rdMolDraw2D`).
+* [ ] Alinhar as duas estruturas pelo MCS, para que a comparação visual funcione de fato.
+* [ ] Exibir os 3 melhores candidatos do lote, não só o vencedor — mostra que a IA gera hipóteses e que **alguém precisa escolher**.
+
+**Portão:** um aluno que não leu o texto aponta corretamente o que mudou.
+
+#### 3.3 Calibrar a explicação e criar o portão de qualidade
+
+Ponto crítico da fase. Não existe como saber se a explicação está correta sem um químico olhando — nenhum teste automatizado cobre isso.
+
+* [ ] Prompts efetivamente distintos para turma técnica e superior (hoje muda só uma linha).
+* [ ] Montar um conjunto de referência com 10 casos: os 5 clássicos, 3 tensionados (etanol, colesterol, glicose) e 2 impossíveis.
+* [ ] Revisão por professor registrando, para cada caso: erro químico (sim/não), adequação do tom, utilidade didática.
+
+**Portão:** 8 dos 10 aprovados sem nenhuma correção química.
+
+**Risco:** se a reprovação for alta, o problema não é o prompt — é que o LLM ainda está deduzindo em vez de verbalizar. A correção, nesse caso, é **pré-calcular mais fatos no RDKit**, não escrever um prompt melhor.
+
+#### 3.4 Transformar o fracasso em aula
+
+Quando nada passa nos filtros, hoje aparece um aviso seco. Mas o fracasso é o melhor momento didático da ferramenta.
+
+* [ ] Tela dedicada ao caminho de falha.
+* [ ] Mostrar o que foi tentado e por que cada candidato caiu — os motivos já estão em `candidatos[].motivo`.
+* [ ] Explicar o conflito químico quando os alvos são contraditórios.
+
+**Portão:** o pedido *"derivado da aspirina com cLogP 10 e similaridade 0,95"* produz uma explicação que o aluno entende.
+
+#### 3.5 Blindar a aula
+
+* [ ] Cache do **resultado completo**, não só da consulta ao PubChem.
+* [ ] Seed fixa no modo demonstração.
+* [ ] Alternância explícita entre "demonstração" e "ao vivo" na interface.
+
+**Portão:** a aula inteira roda com a rede desligada.
+
+> Com o orquestrador em DeepSeek, o cache deixa de ser conveniência e vira **requisito**: a aula passou a depender de internet. Ver §2.2.
+
+#### 3.6 Levar para fora da tela
+
+* [ ] Exportar o resultado (estruturas, tabela de propriedades e explicação) em PNG ou PDF, para o aluno levar e o professor projetar.
+
+#### Ordem e dependências
+
+3.1 vem antes de 3.3, porque o conjunto de avaliação precisa incluir os pedidos que 3.1 desbloqueia. 3.5 precisa estar pronto **antes da primeira aula real**. 3.2 é o bloco de maior impacto percebido e pode ser antecipado se houver demonstração marcada.
 
 ### Fase 4: Evolução (Opcional)
 
@@ -250,6 +310,8 @@ orgalab/
 | **Conflito de memória / lentidão** | Troca de modelo no Ollama a cada nó. | Máquina sem GPU: usar orquestrador 3B e `keep_alive` explícito nas chamadas. |
 | **Restrições quimicamente impossíveis** | Todas as tentativas falham. | Relaxar gradualmente a similaridade e usar o erro como momento didático. |
 | **Demonstração ao vivo falhar em aula** | Perda de tempo de aula. | Cache dos casos clássicos; modo "ao vivo" apenas quando a variabilidade for o assunto. |
+| **Qualidade da explicação não ser mensurável** | Erro químico plausível chega ao aluno sem ser notado. | Portão humano da §3.3: 10 casos de referência revisados por professor. Nenhum teste automatizado substitui isso. |
+| **Dependência de internet em sala** | Com orquestrador remoto, queda de rede derruba a aula. | Cache de resultados completos (§3.5) e `PROVEDOR_ORQUESTRADOR=ollama` como plano B. |
 
 ## 8. Achados da Validação Técnica (spike de 03/12/2026)
 
